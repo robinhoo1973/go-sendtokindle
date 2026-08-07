@@ -3,19 +3,43 @@
 Send files to your Kindle from Go. No email, no attachment size limit, no approved-sender
 setup.
 
-```go
-client, _ := stk.Load(f)
+Usage splits into two phases, and it matters which is which.
 
-f, _ := os.Open("book.epub")
-fi, _ := f.Stat()
+**Once**, interactively — Amazon authenticates a human, so this needs a browser:
+
+```go
+verifier, _ := stk.NewVerifier()
+fmt.Println(stk.SignInURL(verifier))   // open it, sign in
+
+code, _ := stk.AuthorizationCode(urlYourBrowserEndedUpOn)
+client, _ := stk.Register(ctx, code, verifier)
+
+f, _ := os.OpenFile("credential.json", os.O_WRONLY|os.O_CREATE, 0o600)
+client.Marshal(f)                      // persist it — this is the secret
+```
+
+**Every time after that**, unattended — no browser, no sign-in:
+
+```go
+cred, _ := os.Open("credential.json")
+client, _ := stk.Load(cred)
+
+book, _ := os.Open("monte-cristo.epub")
+info, _ := book.Stat()
 
 sku, err := client.Send(ctx, stk.Document{
-    Content: f, Size: fi.Size(),
+    Content: book,
+    Size:    info.Size(),          // required: the upload streams with Content-Length
     Title:   "Le Comte de Monte-Cristo",
     Author:  "Alexandre Dumas",
     Format:  "EPUB",
 })
 ```
+
+Errors are elided above for brevity. Complete, compiling versions — including
+delivering to one specific device — are in
+[`example_test.go`](./example_test.go), and on
+[pkg.go.dev](https://pkg.go.dev/github.com/cyrgim/stk#pkg-examples).
 
 > [!WARNING]
 > **Unofficial and unaffiliated with Amazon.** Amazon publishes no API for Send to Kindle.
@@ -63,20 +87,16 @@ stk devices
 stk send book.epub --target 'My Kindle'
 ```
 
-In code:
+In code, the same two steps as above, with the device name overridden:
 
 ```go
-verifier, _ := stk.NewVerifier()
-fmt.Println(stk.SignInURL(verifier))   // open in a browser
-
-code, err := stk.AuthorizationCode(redirectURL)
 client, err := stk.Register(ctx, code, verifier,
-    stk.WithDeviceName("my-mac-mini"),  // default: hostname
+    stk.WithDeviceName("my-mac-mini"),  // default: this machine's hostname
 )
-
-var buf bytes.Buffer
-client.Marshal(&buf)                   // persist buf — it is a secret
 ```
+
+`Marshal` writes to any `io.Writer`, so where the credential lives is your choice —
+a file, a keychain, a secrets manager. The package never touches the filesystem itself.
 
 ### What the credential can do
 
