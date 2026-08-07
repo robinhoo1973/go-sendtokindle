@@ -1,0 +1,10 @@
+# Build artefacts
+/dist/
+/stk
+*.a
+*.test
+
+# Never commit a device credential
+credential.json
+*credential*.json
+.verifier
