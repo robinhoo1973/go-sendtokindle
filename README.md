@@ -92,13 +92,13 @@ sendtokindle auth
 # open the printed URL, sign in, then paste the final address-bar URL:
 sendtokindle auth 'https://www.amazon.com/gp/sendtokindle?...authorization_code=...'
 sendtokindle devices
-sendtokindle send book.epub --target 'My Kindle'
+sendtokindle --target 'My Kindle' send book.epub
 sendtokindle deregister
 
 # Experimental Kindle Docs flow (global flags must precede the subcommand):
 sendtokindle --endpoint kindle-docs auth '<redirect URL>'
 sendtokindle --endpoint kindle-docs devices
-sendtokindle --endpoint kindle-docs send book.epub --target 'My Kindle'
+sendtokindle --endpoint kindle-docs --target 'My Kindle' send book.epub
 ```
 
 The CLI defaults to `--endpoint legacy`. The credential does not store the endpoint
