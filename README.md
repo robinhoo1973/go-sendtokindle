@@ -95,10 +95,10 @@ sendtokindle devices
 sendtokindle send book.epub --target 'My Kindle'
 sendtokindle deregister
 
-# Experimental Kindle Docs flow (must be passed on every command):
-sendtokindle auth --endpoint kindle-docs '<redirect URL>'
-sendtokindle devices --endpoint kindle-docs
-sendtokindle send book.epub --endpoint kindle-docs --target 'My Kindle'
+# Experimental Kindle Docs flow (global flags must precede the subcommand):
+sendtokindle --endpoint kindle-docs auth '<redirect URL>'
+sendtokindle --endpoint kindle-docs devices
+sendtokindle --endpoint kindle-docs send book.epub --target 'My Kindle'
 ```
 
 The CLI defaults to `--endpoint legacy`. The credential does not store the endpoint
