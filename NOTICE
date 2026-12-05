@@ -1,0 +1,10 @@
+go-sendtokindle
+
+This project is a fork of cyrgim/stk, which is a Go port of stkclient.
+
+Upstream:
+- https://github.com/cyrgim/stk (MIT, Copyright © 2026 Cyril Migeon)
+- https://github.com/maxdjohnson/stkclient (MIT, Copyright © 2022 Max Johnson)
+
+The protocol is reverse-engineered from Amazon's Send to Kindle desktop application.
+This project is not affiliated with or endorsed by Amazon.

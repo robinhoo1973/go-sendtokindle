@@ -1,4 +1,4 @@
-package stk_test
+package sendtokindle_test
 
 import (
 	"bufio"
@@ -9,33 +9,33 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/cyrgim/stk"
+	"github.com/robinhoo1973/go-sendtokindle"
 )
 
 // Registration is interactive and happens once. It needs a browser, because Amazon
 // authenticates a human, not a program — so this cannot run unattended. Persist the
 // result and never repeat it.
 func Example_register() {
-	verifier, err := stk.NewVerifier()
+	verifier, err := sendtokindle.NewVerifier()
 	if err != nil {
 		log.Fatal(err)
 	}
 
 	fmt.Println("Open this URL and sign in:")
-	fmt.Println(stk.SignInURL(verifier))
+	fmt.Println(sendtokindle.SignInURL(verifier))
 	fmt.Print("Paste the URL your browser ended up on: ")
 
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 	if err != nil {
 		log.Fatal(err)
 	}
-	code, err := stk.AuthorizationCode(line)
+	code, err := sendtokindle.AuthorizationCode(line)
 	if err != nil {
 		log.Fatal(err) // ErrNoAuthorizationCode means the sign-in did not complete
 	}
 
-	client, err := stk.Register(context.Background(), code, verifier,
-		stk.WithDeviceName("my-mac-mini"), // default: this machine's hostname
+	client, err := sendtokindle.Register(context.Background(), code, verifier,
+		sendtokindle.WithDeviceName("my-mac-mini"), // default: this machine's hostname
 	)
 	if err != nil {
 		log.Fatal(err)
@@ -64,7 +64,7 @@ func Example_send() {
 	}
 	defer cred.Close()
 
-	client, err := stk.Load(cred)
+	client, err := sendtokindle.Load(cred)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func Example_send() {
 		log.Fatal(err)
 	}
 
-	sku, err := client.Send(context.Background(), stk.Document{
+	sku, err := client.Send(context.Background(), sendtokindle.Document{
 		Content: book,
 		Size:    info.Size(),
 		Title:   "Le Comte de Monte-Cristo",
@@ -106,7 +106,7 @@ func Example_sendToOneDevice() {
 	}
 	defer cred.Close()
 
-	client, err := stk.Load(cred)
+	client, err := sendtokindle.Load(cred)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func Example_sendToOneDevice() {
 	}
 
 	body := strings.NewReader("<html><body><h1>Hello</h1></body></html>")
-	if _, err := client.Send(ctx, stk.Document{
+	if _, err := client.Send(ctx, sendtokindle.Document{
 		Content: body,
 		Size:    int64(body.Len()),
 		Title:   "Hello",
@@ -156,7 +156,7 @@ func Example_healthCheck() {
 	}
 	defer cred.Close()
 
-	client, err := stk.Load(cred)
+	client, err := sendtokindle.Load(cred)
 	if err != nil {
 		log.Fatal(err)
 	}

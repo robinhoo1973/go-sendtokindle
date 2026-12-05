@@ -1,4 +1,4 @@
-# stk
+# go-sendtokindle
 
 A Go client for Amazon's **Send to Kindle** service. Amazon publishes no API for this;
 the protocol is reverse-engineered from the Send to Kindle desktop application, following

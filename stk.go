@@ -1,4 +1,4 @@
-// Package stk is a client for Amazon's Send to Kindle service.
+// Package sendtokindle is an unofficial Go client for Amazon's Send to Kindle service.
 //
 // Amazon publishes no API for this. The protocol is reverse-engineered from the Send to
 // Kindle desktop application, following the prior work of stkclient
@@ -7,22 +7,22 @@
 //
 // Usage is two phases. Registration is interactive and happens once:
 //
-//	verifier, _ := stk.NewVerifier()
-//	fmt.Println(stk.SignInURL(verifier)) // open in a browser, sign in
-//	code, _ := stk.AuthorizationCode(redirectURL)
-//	client, _ := stk.Register(ctx, code, verifier)
+//	verifier, _ := sendtokindle.NewVerifier()
+//	fmt.Println(sendtokindle.SignInURL(verifier)) // open in a browser, sign in
+//	code, _ := sendtokindle.AuthorizationCode(redirectURL)
+//	client, _ := sendtokindle.Register(ctx, code, verifier)
 //	client.Marshal(f) // persist; it is a long-lived credential
 //
 // Delivery then needs no browser:
 //
-//	client, _ := stk.Load(f)
+//	client, _ := sendtokindle.Load(f)
 //	devices, _ := client.Devices(ctx)
-//	client.Send(ctx, stk.Document{...})
+//	client.Send(ctx, sendtokindle.Document{...})
 //
 // The package performs no file I/O and reads no configuration: credentials are
 // serialised to an io.Writer and knobs are functional options, so callers choose their
 // own storage and config format. See docs/adr/0002-no-file-io-in-the-library.md.
-package stk
+package sendtokindle
 
 import (
 	"context"

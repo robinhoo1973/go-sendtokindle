@@ -1,136 +1,119 @@
-# stk — Amazon Send to Kindle client for Go
+# go-sendtokindle
 
-Send files to your Kindle from Go. No email, no attachment size limit, no approved-sender
-setup.
+An **unofficial** Go client for Amazon's Send to Kindle service.
 
-Usage splits into two phases, and it matters which is which.
-
-**Once**, interactively — Amazon authenticates a human, so this needs a browser:
-
-```go
-verifier, _ := stk.NewVerifier()
-fmt.Println(stk.SignInURL(verifier))   // open it, sign in
-
-code, _ := stk.AuthorizationCode(urlYourBrowserEndedUpOn)
-client, _ := stk.Register(ctx, code, verifier)
-
-f, _ := os.OpenFile("credential.json", os.O_WRONLY|os.O_CREATE, 0o600)
-client.Marshal(f)                      // persist it — this is the secret
-```
-
-**Every time after that**, unattended — no browser, no sign-in:
-
-```go
-cred, _ := os.Open("credential.json")
-client, _ := stk.Load(cred)
-
-book, _ := os.Open("monte-cristo.epub")
-info, _ := book.Stat()
-
-sku, err := client.Send(ctx, stk.Document{
-    Content: book,
-    Size:    info.Size(),          // required: the upload streams with Content-Length
-    Title:   "Le Comte de Monte-Cristo",
-    Author:  "Alexandre Dumas",
-    Format:  "EPUB",
-})
-```
-
-Errors are elided above for brevity. Complete, compiling versions — including
-delivering to one specific device — are in
-[`example_test.go`](./example_test.go), and on
-[pkg.go.dev](https://pkg.go.dev/github.com/cyrgim/stk#pkg-examples).
+This repository is a fork of [`cyrgim/stk`](https://github.com/cyrgim/stk), which is a Go
+port of [`stkclient`](https://github.com/maxdjohnson/stkclient). It is maintained for
+InkBridge and other personal tools. It is **not affiliated with, endorsed by, or supported
+by Amazon**.
 
 > [!WARNING]
-> **Unofficial and unaffiliated with Amazon.** Amazon publishes no API for Send to Kindle.
-> This package speaks the protocol used by Amazon's own desktop application, derived by
-> reverse-engineering. Amazon can change or break it without notice, and using it means
-> presenting yourself to Amazon as that application. Use it on an account you own.
+> Amazon publishes no API for Send to Kindle. This package speaks the protocol used by
+> Amazon's own desktop application, derived by reverse engineering. Amazon can change or
+> break it without notice. Using it means presenting yourself to Amazon as that
+> application, and may conflict with Amazon's terms of service. Use it only on an account
+> you own, at your own risk. This is not legal advice.
 
-## Credits
+## Status
 
-This is a Go port of **[stkclient](https://github.com/maxdjohnson/stkclient)** by
-[Max Johnson](https://github.com/maxdjohnson) (MIT, © 2022), which did the original protocol
-work. Without it this package would not exist. His copyright is retained in [LICENSE](./LICENSE).
-
-Two things are done differently here, both deliberate — see [the ADRs](./docs/adr):
-
-- **Device serials are generated per installation.** `stkclient` ships one constant serial,
-  so every user of it registers the same fingerprint with Amazon. This package generates a
-  random serial at registration and persists it.
-- **No file I/O, no configuration parsing.** Credentials serialise to an `io.Writer`;
-  storage and config format are the caller's choice. The package depends only on the
-  standard library.
+- Experimental. The protocol is undocumented and may change at any time.
+- The upstream code currently targets the legacy `stkservice.amazon.com` send flow.
+  Amazon's newer Kindle Docs flow (`kd.amazon.com`, `/import/...`) is not yet implemented.
+- No semantic-version stability guarantee until the endpoint generation is verified.
+- No credentials, tokens, or account test data are included in this repository.
 
 ## Install
 
 ```sh
-go get github.com/cyrgim/stk
+go get github.com/robinhoo1973/go-sendtokindle
 ```
 
-The CLI:
+CLI:
 
 ```sh
-go install github.com/cyrgim/stk/cmd/stk@latest
+go install github.com/robinhoo1973/go-sendtokindle/cmd/sendtokindle@latest
 ```
 
-## Registering
+## Usage
 
-Registration is interactive — it needs a browser once — and produces a long-lived
-credential you should persist.
-
-```sh
-stk auth                       # prints a sign-in URL
-# open it, sign in, then copy the URL the browser ends up on
-stk auth 'https://www.amazon.com/gp/sendtokindle?...authorization_code=...'
-stk devices
-stk send book.epub --target 'My Kindle'
-```
-
-In code, the same two steps as above, with the device name overridden:
+Registration is interactive and happens once. Amazon authenticates a human, so a browser
+is required:
 
 ```go
-client, err := stk.Register(ctx, code, verifier,
-    stk.WithDeviceName("my-mac-mini"),  // default: this machine's hostname
-)
+verifier, _ := sendtokindle.NewVerifier()
+fmt.Println(sendtokindle.SignInURL(verifier)) // open it, sign in
+
+code, _ := sendtokindle.AuthorizationCode(urlYourBrowserEndedUpOn)
+client, _ := sendtokindle.Register(ctx, code, verifier)
+
+f, _ := os.OpenFile("credential.json", os.O_WRONLY|os.O_CREATE, 0o600)
+client.Marshal(f) // this is a long-lived secret
 ```
 
-`Marshal` writes to any `io.Writer`, so where the credential lives is your choice —
-a file, a keychain, a secrets manager. The package never touches the filesystem itself.
+After that, delivery needs no browser:
 
-### What the credential can do
+```go
+cred, _ := os.Open("credential.json")
+client, _ := sendtokindle.Load(cred)
 
-An ADP token plus an RSA private key. Anyone holding it can **push documents to your
-Kindles and deregister the device**. It cannot read anything, send mail, or touch your
-Amazon purchases. Store it owner-readable; revoke it with `stk deregister`, or from
-*Manage Your Content & Devices*.
+book, _ := os.Open("book.epub")
+info, _ := book.Stat()
 
-## Regions
+sku, err := client.Send(ctx, sendtokindle.Document{
+    Content: book,
+    Size:    info.Size(),
+    Title:   "Book title",
+    Author:  "Author",
+    Format:  "EPUB",
+})
+```
 
-**Authentication always goes through `amazon.com`, whatever marketplace your account
-belongs to.** Amazon derives your region and reports it as `HomeRegion()` — `NA`, `EU`, and
-so on.
+Complete examples are in [`example_test.go`](./example_test.go).
 
-This surprises people, so to save you the experiment: no `amzn_device_*` handle works
-against `amazon.fr` or `amazon.de`, no regional service hosts exist
-(`stkservice.amazon.co.uk` and friends are NXDOMAIN), and `openid.return_to` must share the
-sign-in host's domain. There is nothing regional to configure.
+CLI:
 
-Verified against an `amazon.fr` account (`HomeRegion() == "EU"`) on 2026-08-06.
+```sh
+sendtokindle auth
+# open the printed URL, sign in, then paste the final address-bar URL:
+sendtokindle auth 'https://www.amazon.com/gp/sendtokindle?...authorization_code=...'
+sendtokindle devices
+sendtokindle send book.epub --target 'My Kindle'
+sendtokindle deregister
+```
 
-## Formats
+## Credential
 
-`Document.Format` is the *input* format: `EPUB`, `PDF`, `DOCX`, `DOC`, `RTF`, `TXT`, `HTM`,
-`HTML`, `MOBI`, `AZW`, `JPEG`, `PNG`, `GIF`, `BMP`. Amazon converts on its side. EPUB is the
-best-supported route for reflowable text.
+The credential is an ADP token plus an RSA private key. Anyone holding it can push
+documents to the account's Kindles and deregister the synthetic device. It cannot read
+purchases, notes, or email.
 
-## Stability
+- Store it owner-readable (`0600`) or in an OS keychain. The library performs no file I/O;
+  storage is the caller's responsibility.
+- Do not log it, commit it, or send it to any third party.
+- `deregister` removes the synthetic device from Amazon; deleting the local file alone does
+  not revoke it.
 
-Every constant in this package is an *observation*, not a documented contract. The tests
-pin the parts that are easy to break by "fixing" them — notably the request signature,
-which is PKCS#1 v1.5 over a **bare** SHA-256 digest with no ASN.1 DigestInfo prefix.
-Changing `crypto.Hash(0)` to `crypto.SHA256` makes every request fail with an opaque 403.
+## Protocol notes
+
+- Authentication is always through `amazon.com`; Amazon derives the account's home region.
+- Device serials are generated per installation and persisted. Do not regenerate on every
+  launch.
+- Request signing is PKCS#1 v1.5 over a **bare** SHA-256 digest, with no ASN.1 DigestInfo
+  prefix. In Go this is `rsa.SignPKCS1v15(nil, key, crypto.Hash(0), digest)`.
+- The library has no retry-on-auth-failure behavior, no CAPTCHA/2FA bypass, and no bulk
+  sending.
+
+## Differences from upstream
+
+This fork currently:
+
+- renames the module, package, command, and credential path for InkBridge;
+- keeps the upstream MIT attribution and warning;
+- is prepared for an endpoint adapter (legacy vs Kindle Docs) in a follow-up change.
+
+It does not yet implement the newer Kindle Docs endpoints. Verify against a test account
+before relying on it.
 
 ## Licence
 
-MIT. See [LICENSE](./LICENSE).
+MIT. See [`LICENSE`](./LICENSE). Upstream copyright and attribution are retained.

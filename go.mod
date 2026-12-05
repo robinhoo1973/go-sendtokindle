@@ -1,3 +1,3 @@
-module github.com/cyrgim/stk
+module github.com/robinhoo1973/go-sendtokindle
 
-go 1.25.0
+go 1.24

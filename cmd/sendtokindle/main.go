@@ -1,4 +1,4 @@
-// Command stk is a reference CLI for the stk package: register once, then list devices
+// Command sendtokindle is a reference CLI for the package: register once, then list devices
 // and send files to a Kindle.
 //
 // It exists as much to show how to drive the library as to be useful — in particular how
@@ -15,7 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/cyrgim/stk"
+	"github.com/robinhoo1973/go-sendtokindle"
 )
 
 var (
@@ -28,14 +28,14 @@ var (
 	format     = flag.String("format", "EPUB", "input format: EPUB, PDF, DOCX, MOBI, TXT…")
 )
 
-const usage = `stk — Amazon Send to Kindle client (unofficial)
+const usage = `sendtokindle — Amazon Send to Kindle client (unofficial)
 
 Usage:
-  stk auth                    print the sign-in URL, then follow its instructions
-  stk auth <redirect-url>     finish registration with the URL the browser landed on
-  stk devices                 list the Kindles and reading apps on the account
-  stk send <file>             send a file
-  stk deregister              remove this device from the account
+  sendtokindle auth                    print the sign-in URL, then follow its instructions
+  sendtokindle auth <redirect-url>     finish registration with the URL the browser landed on
+  sendtokindle devices                 list the Kindles and reading apps on the account
+  sendtokindle send <file>             send a file
+  sendtokindle deregister              remove this device from the account
 
 Flags:`
 
@@ -47,7 +47,7 @@ func main() {
 	flag.Parse()
 
 	if err := run(context.Background(), flag.Arg(0), flag.Args()); err != nil {
-		fmt.Fprintf(os.Stderr, "stk: %v\n", err)
+		fmt.Fprintf(os.Stderr, "sendtokindle: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -76,7 +76,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 
 	case "send":
 		if len(args) < 2 {
-			return errors.New("usage: stk send <file>")
+			return errors.New("usage: sendtokindle send <file>")
 		}
 		return send(ctx, args[1])
 
@@ -103,37 +103,37 @@ func run(ctx context.Context, cmd string, args []string) error {
 // startAuth prints the sign-in URL and stashes the PKCE verifier, so the second half can
 // run as a separate command rather than blocking on stdin.
 func startAuth() error {
-	verifier, err := stk.NewVerifier()
+	verifier, err := sendtokindle.NewVerifier()
 	if err != nil {
 		return err
 	}
 	if err := writeFile(verifierPath(), []byte(verifier)); err != nil {
 		return err
 	}
-	fmt.Printf("1. Open this URL and sign in:\n\n%s\n\n", stk.SignInURL(verifier))
-	fmt.Printf("2. When the browser stops redirecting, run:\n\n   stk auth '<full URL from the address bar>'\n\n")
+	fmt.Printf("1. Open this URL and sign in:\n\n%s\n\n", sendtokindle.SignInURL(verifier))
+	fmt.Printf("2. When the browser stops redirecting, run:\n\n   sendtokindle auth '<full URL from the address bar>'\n\n")
 	return nil
 }
 
 func finishAuth(ctx context.Context, redirect string) error {
 	verifier, err := os.ReadFile(verifierPath())
 	if err != nil {
-		return fmt.Errorf("no stashed verifier — run `stk auth` first: %w", err)
+		return fmt.Errorf("no stashed verifier — run `sendtokindle auth` first: %w", err)
 	}
-	code, err := stk.AuthorizationCode(redirect)
+	code, err := sendtokindle.AuthorizationCode(redirect)
 	if err != nil {
 		return err
 	}
 
-	var opts []stk.Option
+	var opts []sendtokindle.Option
 	if *deviceName != "" {
-		opts = append(opts, stk.WithDeviceName(*deviceName))
+		opts = append(opts, sendtokindle.WithDeviceName(*deviceName))
 	}
 	if *serial != "" {
-		opts = append(opts, stk.WithSerial(*serial))
+		opts = append(opts, sendtokindle.WithSerial(*serial))
 	}
 
-	c, err := stk.Register(ctx, code, strings.TrimSpace(string(verifier)), opts...)
+	c, err := sendtokindle.Register(ctx, code, strings.TrimSpace(string(verifier)), opts...)
 	if err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func send(ctx context.Context, path string) error {
 		name = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	}
 
-	sku, err := c.Send(ctx, stk.Document{
+	sku, err := c.Send(ctx, sendtokindle.Document{
 		Content: f, Size: fi.Size(),
 		Title: name, Author: *author, Format: *format, Targets: targets,
 	})
@@ -200,13 +200,13 @@ func send(ctx context.Context, path string) error {
 	return nil
 }
 
-func load() (*stk.Client, error) {
+func load() (*sendtokindle.Client, error) {
 	f, err := os.Open(*credPath)
 	if err != nil {
-		return nil, fmt.Errorf("no credential at %s — run `stk auth` first", *credPath)
+		return nil, fmt.Errorf("no credential at %s — run `sendtokindle auth` first", *credPath)
 	}
 	defer f.Close()
-	return stk.Load(f)
+	return sendtokindle.Load(f)
 }
 
 // writeFile writes owner-readable only: both the credential and the verifier are secrets.
@@ -220,9 +220,9 @@ func writeFile(path string, data []byte) error {
 func defaultCredPath() string {
 	dir, err := os.UserConfigDir()
 	if err != nil {
-		return "stk-credential.json"
+		return "sendtokindle-credential.json"
 	}
-	return filepath.Join(dir, "stk", "credential.json")
+	return filepath.Join(dir, "sendtokindle", "credential.json")
 }
 
 func verifierPath() string { return *credPath + ".verifier" }
