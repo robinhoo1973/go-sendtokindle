@@ -17,10 +17,25 @@ by Amazon**.
 ## Status
 
 - Experimental. The protocol is undocumented and may change at any time.
-- The upstream code currently targets the legacy `stkservice.amazon.com` send flow.
-  Amazon's newer Kindle Docs flow (`kd.amazon.com`, `/import/...`) is not yet implemented.
+- Two delivery protocol generations are supported. The default remains the legacy flow
+  for compatibility with existing callers:
+
+  | Endpoint | Host | Delivery paths | Status |
+  | --- | --- | --- | --- |
+  | `EndpointLegacy` (default) | `stkservice.amazon.com` | `/GetListOfOwnedDevices`, `/GetUploadUrl`, `/SendToKindle` | Existing behaviour; keep for production |
+  | `EndpointKindleDocs` | `kd.amazon.com` | `/import/kindle-doc/get-device-list`, `/import/upload-url`, `/import/kindle-doc/send-to-kindle` | **Experimental**; not live-verified by this project |
+
+- The legacy adapter sends PascalCase `ClientInfo` / `DocumentMetadata`, `deliveryMechanism`
+  `WIFI` and `outputFormat` `MOBI`.
+- The Kindle Docs adapter sends camelCase `clientInfo` / `documentMetadata`, plus
+  `fileSize`, `forceConvert`, `sendTimeMillis` and `shouldExtractWebContent: false`; it does
+  **not** send `deliveryMechanism` or `outputFormat`.
+- `EndpointKindleDocs` is implemented from the public `stkclient` v0.3.0 reference. It has
+  **not been verified against a live Amazon account** by this repository, and Amazon can
+  change it without notice.
 - No semantic-version stability guarantee until the endpoint generation is verified.
-- No credentials, tokens, or account test data are included in this repository.
+- No credentials, tokens, or account test data are included in this repository. The test
+  suite uses local mock servers only.
 
 ## Install
 
@@ -54,7 +69,7 @@ After that, delivery needs no browser:
 
 ```go
 cred, _ := os.Open("credential.json")
-client, _ := sendtokindle.Load(cred)
+client, _ := sendtokindle.Load(cred) // legacy endpoint
 
 book, _ := os.Open("book.epub")
 info, _ := book.Stat()
@@ -81,6 +96,61 @@ sendtokindle send book.epub --target 'My Kindle'
 sendtokindle deregister
 ```
 
+The reference CLI uses the legacy endpoint. Endpoint selection is a library option; a
+command-line tool that wants Kindle Docs must pass `WithKindleDocs` to `LoadWithOptions` or
+`Register`.
+
+### Choosing an endpoint generation
+
+`Load` keeps using the legacy endpoint. Kindle Docs is opt-in:
+
+```go
+client, err := sendtokindle.LoadWithOptions(cred, sendtokindle.WithKindleDocs())
+```
+
+or select it when registering:
+
+```go
+client, err := sendtokindle.Register(ctx, code, verifier,
+    sendtokindle.WithEndpoint(sendtokindle.EndpointKindleDocs))
+```
+
+`WithKindleDocs()` is shorthand for `WithEndpoint(EndpointKindleDocs)`. Unknown endpoint
+values are rejected when the client is created.
+
+> [!WARNING]
+> The Kindle Docs endpoint is experimental and **not live-verified** by this project. It
+> follows public reverse-engineered references and may fail or change without notice. The
+> default remains `EndpointLegacy`. Validate it on a test account before relying on it.
+
+The serialised credential does not record which generation was used. Pass the option on
+every `LoadWithOptions` call, or persist the choice in your own configuration.
+
+### Delivery options
+
+`Document` controls targeting and archiving:
+
+```go
+doc := sendtokindle.Document{
+    Content: f,
+    Size:    size,
+    Title:   "Book title",
+    Author:  "Author",
+    Format:  "EPUB",
+
+    // Empty means every device returned by Devices, including reading apps.
+    Targets: []string{"G0910L04918507GD"},
+
+    // NoArchive skips the Amazon cloud library; deleting the item from a device
+    // is then final. The zero value archives.
+    NoArchive: true,
+
+    // Kindle Docs only: convert PDFs to Kindle format instead of preserving
+    // their layout. Ignored by the legacy endpoint.
+    ForceConvert: false,
+}
+```
+
 ## Credential
 
 The credential is an ADP token plus an RSA private key. Anyone holding it can push
@@ -93,26 +163,57 @@ purchases, notes, or email.
 - `deregister` removes the synthetic device from Amazon; deleting the local file alone does
   not revoke it.
 
+The optional `CredentialStore` interface is a minimal storage-agnostic hook for callers
+that do not want to manage an `io.Reader`/`io.Writer` pair themselves:
+
+```go
+client, err := sendtokindle.LoadFrom(myStore, sendtokindle.WithKindleDocs())
+err = client.SaveTo(myStore)
+```
+
+The library supplies no implementation and adds no file or keychain dependency.
+
 ## Protocol notes
 
 - Authentication is always through `amazon.com`; Amazon derives the account's home region.
+  Endpoint selection affects delivery only, not registration.
 - Device serials are generated per installation and persisted. Do not regenerate on every
   launch.
 - Request signing is PKCS#1 v1.5 over a **bare** SHA-256 digest, with no ASN.1 DigestInfo
   prefix. In Go this is `rsa.SignPKCS1v15(nil, key, crypto.Hash(0), digest)`.
-- The library has no retry-on-auth-failure behavior, no CAPTCHA/2FA bypass, and no bulk
-  sending.
+- The signature covers the method, the URL request target (including any query string), the
+  signing date, the exact request body bytes, and the ADP token. The same marshalled body
+  bytes are signed and sent; the body is not re-encoded in between.
+- Both generations use the same signing scheme and response shapes. They differ in host,
+  paths, payload spelling, and the extra Kindle Docs delivery fields.
+- The library has no retry-on-auth-failure behavior, no automatic fallback between endpoint
+  generations, no CAPTCHA/2FA bypass, and no bulk sending.
+
+## InkBridge notes
+
+InkBridge is the primary consumer of this fork:
+
+- Keep `EndpointLegacy` as the production default until Kindle Docs is verified against a
+  real test account. Endpoint choice is explicit; the library does not silently fall back.
+- Select Kindle Docs per client with `WithKindleDocs()` rather than storing it in the
+  credential; the credential format is unchanged from upstream.
+- Credential persistence stays in InkBridge. Use `Marshal`/`Load`, or implement
+  `CredentialStore` for the storage layer of your choice.
+- The library still performs no file I/O and has no keychain dependency.
+- This change is additive: existing legacy calls keep compiling and behave as before.
 
 ## Differences from upstream
 
 This fork currently:
 
 - renames the module, package, command, and credential path for InkBridge;
+- adds an `Endpoint` adapter for the legacy and Kindle Docs protocol generations;
 - keeps the upstream MIT attribution and warning;
-- is prepared for an endpoint adapter (legacy vs Kindle Docs) in a follow-up change.
+- leaves the legacy flow as the default and the Kindle Docs flow experimental.
 
-It does not yet implement the newer Kindle Docs endpoints. Verify against a test account
-before relying on it.
+Verify against a test account before relying on the Kindle Docs flow. The legacy flow's
+signing behaviour is covered by regression tests (including the `crypto.Hash(0)` bare-digest
+requirement).
 
 ## Licence
 

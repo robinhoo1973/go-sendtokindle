@@ -152,7 +152,7 @@ func (c *Client) Devices(ctx context.Context) ([]OwnedDevice, error) {
 	var out struct {
 		Owned []OwnedDevice `json:"ownedDevices"`
 	}
-	if err := c.call(ctx, "/GetListOfOwnedDevices", map[string]any{}, &out); err != nil {
+	if err := c.call(ctx, c.endpoint.devices(), &out); err != nil {
 		return nil, err
 	}
 	return out.Owned, nil
@@ -188,7 +188,7 @@ func (c *Client) Send(ctx context.Context, doc Document) (string, error) {
 		UploadURL string `json:"uploadUrl"`
 		STKToken  string `json:"stkToken"`
 	}
-	if err := c.call(ctx, "/GetUploadUrl", map[string]any{"fileSize": doc.Size}, &up); err != nil {
+	if err := c.call(ctx, c.endpoint.uploadURL(doc.Size), &up); err != nil {
 		return "", err
 	}
 
@@ -199,20 +199,7 @@ func (c *Client) Send(ctx context.Context, doc Document) (string, error) {
 	var res struct {
 		SKU string `json:"sku"`
 	}
-	err := c.call(ctx, "/SendToKindle", map[string]any{
-		"DocumentMetadata": map[string]any{
-			"author":      doc.Author,
-			"crc32":       0,
-			"inputFormat": doc.Format,
-			"title":       doc.Title,
-		},
-		"archive":           !doc.NoArchive,
-		"deliveryMechanism": "WIFI",
-		"outputFormat":      "MOBI",
-		"stkToken":          up.STKToken,
-		"targetDevices":     targets,
-	}, &res)
-	if err != nil {
+	if err := c.call(ctx, c.endpoint.send(doc, targets, up.STKToken), &res); err != nil {
 		return "", err
 	}
 	return res.SKU, nil
@@ -254,42 +241,57 @@ func (c *Client) upload(ctx context.Context, url string, doc Document) error {
 	return nil
 }
 
-// call posts a signed JSON request to the Send to Kindle service.
+// clientInfoPayload is the desktop-client fingerprint sent with every signed request.
+// Legacy wraps it as ClientInfo; Kindle Docs wraps it as clientInfo.
+type clientInfoPayload struct {
+	AppName        string `json:"appName"`
+	AppVersion     string `json:"appVersion"`
+	OS             string `json:"os"`
+	OSArchitecture string `json:"osArchitecture"`
+}
+
+// call posts a signed JSON request to the selected endpoint.
 //
-// The body is marshalled with four-space indentation to match the reference client. The
-// exact bytes matter only in that the signature must cover what is actually sent.
-func (c *Client) call(ctx context.Context, path string, body map[string]any, out any) error {
-	body["ClientInfo"] = map[string]string{
-		"appName": appName, "appVersion": appVersion,
-		"os": defaultOSVersion, "osArchitecture": "x64",
+// The body is marshalled once with four-space indentation to match the reference client.
+// Those exact bytes are both signed and sent: re-marshalling between the two would
+// invalidate the digest. The signer receives req.path, which is the URL request target
+// and therefore includes any query string.
+func (c *Client) call(ctx context.Context, req apiRequest, out any) error {
+	payload := make(map[string]any, len(req.body)+1)
+	for k, v := range req.body {
+		payload[k] = v
 	}
-	data, err := json.MarshalIndent(body, "", "    ")
+	payload[req.clientInfoKey] = clientInfoPayload{
+		AppName: appName, AppVersion: appVersion,
+		OS: defaultOSVersion, OSArchitecture: "x64",
+	}
+	data, err := json.MarshalIndent(payload, "", "    ")
 	if err != nil {
 		return err
 	}
-	dg, err := c.digest(http.MethodPost, path, string(data))
+	dg, err := c.digest(http.MethodPost, req.path, string(data))
 	if err != nil {
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		"https://"+stkHost+path, bytes.NewReader(data))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		"https://"+req.host+req.path, bytes.NewReader(data))
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept-Language", "en-US,*")
-	req.Header.Set("User-Agent", "Mozilla/5.0")
-	req.Header.Set("X-ADP-Request-Digest", dg)
-	req.Header.Set("X-ADP-Authentication-Token", c.cred.ADPToken)
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Accept-Language", "en-US,*")
+	httpReq.Header.Set("User-Agent", "Mozilla/5.0")
+	httpReq.Header.Set("X-ADP-Request-Digest", dg)
+	httpReq.Header.Set("X-ADP-Authentication-Token", c.cred.ADPToken)
 
-	b, err := send(c.http, req)
+	b, err := send(c.http, httpReq)
 	if err != nil {
 		return err
 	}
 	if err := json.Unmarshal(b, out); err != nil {
-		return fmt.Errorf("stk: decoding %s response: %w", path, err)
+		return fmt.Errorf("stk: decoding %s response: %w", req.path, err)
 	}
 	return nil
 }

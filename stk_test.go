@@ -2,6 +2,7 @@ package sendtokindle
 
 import (
 	"bytes"
+	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -26,7 +27,7 @@ func testClient(t *testing.T) *Client {
 	c, err := newClient(credential{
 		Version: 1, PrivateKey: string(pemBytes), ADPToken: "{enc:test}{serial:Mg==}",
 		Serial: "ABC123", HomeRegion: "EU", AccountName: "Test",
-	}, nil)
+	}, nil, EndpointLegacy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +73,63 @@ func TestDigestPadding(t *testing.T) {
 
 	if !bytes.Equal(em, want) {
 		t.Errorf("encoded message mismatch\n got %x…%x\nwant %x…%x", em[:8], em[240:], want[:8], want[240:])
+	}
+}
+
+// TestSHA256DigestInfoNegative reproduces the "obvious fix" this package must never
+// adopt. Signing the same digest with crypto.SHA256 wraps it in the ASN.1 DigestInfo
+// header, producing a different signature that Amazon rejects. The test asserts the two
+// schemes differ and that the SHA-256 signature does not verify as a bare digest. A
+// failure means the assumptions behind docs/adr/0003-signature-over-bare-digest.md no
+// longer hold and production signing must not be changed casually.
+func TestSHA256DigestInfoNegative(t *testing.T) {
+	c := testClient(t)
+
+	got, err := c.digest("POST", "/GetListOfOwnedDevices", "BODY")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigB64, date, ok := strings.Cut(got, ":")
+	if !ok {
+		t.Fatalf("digest header has no date suffix: %q", got)
+	}
+	good, err := base64.StdEncoding.DecodeString(sigB64)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sum := sha256.Sum256([]byte(strings.Join(
+		[]string{"POST", "/GetListOfOwnedDevices", date, "BODY", c.cred.ADPToken}, "\n")))
+
+	if err := rsa.VerifyPKCS1v15(&c.key.PublicKey, crypto.Hash(0), sum[:], good); err != nil {
+		t.Fatalf("production digest does not verify as a bare digest: %v", err)
+	}
+
+	wrong, err := rsa.SignPKCS1v15(rand.Reader, c.key, crypto.SHA256, sum[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(good, wrong) {
+		t.Fatal("crypto.SHA256 produced the same signature as crypto.Hash(0)")
+	}
+
+	// Recover the encoded message and check that it carries the DigestInfo prefix Go
+	// inserts for crypto.SHA256 (30 31 30 0d 06 09 60 86 48 01 65 03 04 02 01 05 00 04 20).
+	m := new(big.Int).Exp(new(big.Int).SetBytes(wrong), big.NewInt(int64(c.key.E)), c.key.N)
+	em := make([]byte, c.key.Size())
+	m.FillBytes(em)
+	digestInfo := []byte{
+		0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01,
+		0x65, 0x03, 0x04, 0x02, 0x01, 0x05, 0x00, 0x04, 0x20,
+	}
+	if !bytes.Contains(em, digestInfo) {
+		t.Errorf("crypto.SHA256 signature lacks the expected DigestInfo prefix: %x", em)
+	}
+	if !bytes.HasSuffix(em, sum[:]) {
+		t.Error("crypto.SHA256 encoded message does not end in the digest")
+	}
+	if err := rsa.VerifyPKCS1v15(&c.key.PublicKey, crypto.Hash(0), sum[:], wrong); err == nil {
+		t.Error("crypto.SHA256 signature unexpectedly verifies as a bare digest")
 	}
 }
 
