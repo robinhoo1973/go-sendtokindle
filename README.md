@@ -94,11 +94,16 @@ sendtokindle auth 'https://www.amazon.com/gp/sendtokindle?...authorization_code=
 sendtokindle devices
 sendtokindle send book.epub --target 'My Kindle'
 sendtokindle deregister
+
+# Experimental Kindle Docs flow (must be passed on every command):
+sendtokindle auth --endpoint kindle-docs '<redirect URL>'
+sendtokindle devices --endpoint kindle-docs
+sendtokindle send book.epub --endpoint kindle-docs --target 'My Kindle'
 ```
 
-The reference CLI uses the legacy endpoint. Endpoint selection is a library option; a
-command-line tool that wants Kindle Docs must pass `WithKindleDocs` to `LoadWithOptions` or
-`Register`.
+The CLI defaults to `--endpoint legacy`. The credential does not store the endpoint
+generation, so pass the same flag to every command. Kindle Docs remains experimental and
+is not live-verified.
 
 ### Choosing an endpoint generation
 

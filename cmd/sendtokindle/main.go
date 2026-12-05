@@ -26,6 +26,7 @@ var (
 	title      = flag.String("title", "", "document title (default: the file name)")
 	author     = flag.String("author", "", "document author")
 	format     = flag.String("format", "EPUB", "input format: EPUB, PDF, DOCX, MOBI, TXT…")
+	endpoint   = flag.String("endpoint", "legacy", "delivery protocol: legacy (default) or kindle-docs (experimental)")
 )
 
 const usage = `sendtokindle — Amazon Send to Kindle client (unofficial)
@@ -125,7 +126,11 @@ func finishAuth(ctx context.Context, redirect string) error {
 		return err
 	}
 
-	var opts []sendtokindle.Option
+	ep, err := endpointValue()
+	if err != nil {
+		return err
+	}
+	opts := []sendtokindle.Option{sendtokindle.WithEndpoint(ep)}
 	if *deviceName != "" {
 		opts = append(opts, sendtokindle.WithDeviceName(*deviceName))
 	}
@@ -200,13 +205,28 @@ func send(ctx context.Context, path string) error {
 	return nil
 }
 
+func endpointValue() (sendtokindle.Endpoint, error) {
+	switch strings.ToLower(strings.TrimSpace(*endpoint)) {
+	case "", "legacy":
+		return sendtokindle.EndpointLegacy, nil
+	case "kindle-docs", "docs":
+		return sendtokindle.EndpointKindleDocs, nil
+	default:
+		return "", fmt.Errorf("unknown --endpoint %q (want legacy or kindle-docs)", *endpoint)
+	}
+}
+
 func load() (*sendtokindle.Client, error) {
 	f, err := os.Open(*credPath)
 	if err != nil {
 		return nil, fmt.Errorf("no credential at %s — run `sendtokindle auth` first", *credPath)
 	}
 	defer f.Close()
-	return sendtokindle.Load(f)
+	ep, err := endpointValue()
+	if err != nil {
+		return nil, err
+	}
+	return sendtokindle.LoadWithOptions(f, sendtokindle.WithEndpoint(ep))
 }
 
 // writeFile writes owner-readable only: both the credential and the verifier are secrets.
